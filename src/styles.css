@@ -335,9 +335,22 @@ input {
     grid-template-rows: none;
     grid-auto-rows: 33.333vw;
     height: auto;
-    min-height: 100dvh;
     overflow: visible;
-    padding-bottom: 96px;
+    /* Room so the search button never covers the last row. */
+    padding-bottom: 84px;
+  }
+
+  /* The header already carries the brand; a second one at the end read as a double. */
+  .brand-tile {
+    display: none;
+  }
+
+  .fruit-board {
+    background: #eef0fb;
+  }
+
+  .fruit-board::before {
+    display: none;
   }
 
   .fruit-tile .tile-emoji {
@@ -364,11 +377,6 @@ input {
 
   .fruit-tile .tile-emoji {
     font-size: clamp(58px, 22vw, 104px);
-  }
-
-  .brand-tile {
-    grid-column: span 2;
-    min-height: 50vw;
   }
 
   .view-dock {
@@ -668,17 +676,24 @@ input {
   overflow-y: auto;
   color: #171914;
   background: #f5f2ea;
-  opacity: 0;
-  transform: scale(0.985);
+  visibility: hidden;
+  transform: translateX(100%);
   transition:
-    opacity 260ms ease,
-    transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 440ms cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 440ms ease,
+    visibility 0s linear 440ms;
   pointer-events: none;
 }
 
 .item-page.is-open {
-  opacity: 1;
+  visibility: visible;
+  /* none, not translateX(0): a transform would trap the fixed pager inside the scroller. */
   transform: none;
+  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.28);
+  transition:
+    transform 440ms cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 440ms ease,
+    visibility 0s;
   pointer-events: auto;
 }
 
@@ -1181,17 +1196,40 @@ input {
   }
 }
 
-@keyframes popIn {
-  0% {
+@keyframes slideFromRight {
+  from {
     opacity: 0;
-    transform: scale(0.55) rotate(-14deg);
+    transform: translateX(36px);
   }
-  60% {
+  to {
     opacity: 1;
-    transform: scale(1.08) rotate(4deg);
-  }
-  100% {
     transform: none;
+  }
+}
+
+@keyframes slideFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sheetUp {
+  from {
+    transform: translateY(32px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes scrimIn {
+  from {
+    opacity: 0;
   }
 }
 
@@ -1227,8 +1265,12 @@ input {
   animation-delay: 190ms;
 }
 
-.item-page.is-open .hero-body.is-swap .hero-emoji {
-  animation: popIn 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.item-page.is-open .hero-body.is-next > * {
+  animation: slideFromRight 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.item-page.is-open .hero-body.is-prev > * {
+  animation: slideFromLeft 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .dish-cards li,
@@ -1243,16 +1285,6 @@ input {
 .shop-card:hover {
   box-shadow: 0 14px 30px rgba(23, 25, 20, 0.08);
   transform: translateY(-3px);
-}
-
-::view-transition-group(produce-emoji) {
-  animation-duration: 520ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 320ms;
 }
 
 @media (max-width: 900px) {
@@ -1417,8 +1449,31 @@ input {
     bottom: calc(max(14px, env(safe-area-inset-bottom)) + 62px);
     left: 12px;
     width: auto;
-    max-height: 62dvh;
-    animation-name: riseIn;
+    max-height: min(62dvh, calc(100dvh - 110px));
+    animation: sheetUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .picker-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: rgba(23, 25, 20, 0.55);
+    touch-action: none;
+    animation: scrimIn 200ms ease both;
+  }
+
+  .picker-grid {
+    grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  }
+}
+
+.picker-scrim {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .picker-scrim {
+    display: block;
   }
 }
 
@@ -1452,5 +1507,29 @@ input {
 
   .top-bar .chip:focus-visible {
     outline-color: #23306e;
+  }
+}
+
+/* Phones held sideways: one-line header, smaller tiles so more than one row shows */
+@media (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
+  .top-bar {
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: center;
+    gap: 18px;
+    padding: 8px max(12px, env(safe-area-inset-left));
+  }
+
+  .tile-grid {
+    grid-template-columns: repeat(5, 20vw);
+    grid-auto-rows: 20vw;
+  }
+
+  .fruit-tile .tile-emoji {
+    font-size: clamp(44px, 8vw, 72px);
+  }
+
+  .tile-name {
+    font-size: 14px;
   }
 }

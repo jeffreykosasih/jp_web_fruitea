@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { flushSync } from 'react-dom';
 import { isInSeason, seasonLabel, type Tag } from './details';
 import { findBySlug, produce, searchText, type Produce } from './produce';
 
@@ -49,30 +48,6 @@ function matchesExtra(item: Produce, extra: Extra) {
   return item.tags.includes(extra);
 }
 
-const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/**
- * Runs a state change inside a View Transition so the tile's emoji can fly
- * into the item page and back. Browsers without the API just run the update.
- */
-function morph(update: () => void, tileEmoji: HTMLElement | null, direction: 'open' | 'close') {
-  const name = 'produce-emoji';
-  if (!document.startViewTransition || prefersReducedMotion()) {
-    update();
-    return;
-  }
-  // Opening: the tile holds the name in the old snapshot, the hero in the new one.
-  // Closing: the other way round. Only one element may hold it at a time.
-  if (tileEmoji && direction === 'open') tileEmoji.style.viewTransitionName = name;
-  const transition = document.startViewTransition(() => {
-    if (tileEmoji) tileEmoji.style.viewTransitionName = direction === 'close' ? name : '';
-    flushSync(update);
-  });
-  transition.finished.finally(() => {
-    if (tileEmoji) tileEmoji.style.viewTransitionName = '';
-  });
-}
-
 /** "93 mg (red)" → { value: "93 mg", note: "red" } */
 function splitAmount(amount: string) {
   const [value, note] = amount.split(' (');
@@ -88,8 +63,8 @@ export default function App() {
   const [selectedSlug, setSelectedSlug] = useState(initialItem?.slug ?? 'red-apple');
   const [isPageOpen, setIsPageOpen] = useState(Boolean(initialItem));
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  // 'open' when arriving from the grid (the emoji morphs), 'swap' for previous/next (it pops).
-  const [entry, setEntry] = useState<'open' | 'swap'>('open');
+  // 'open' when arriving from the grid (the page slides in); 'next'/'prev' slide the hero sideways.
+  const [entry, setEntry] = useState<'open' | 'next' | 'prev'>('open');
   const selected = findBySlug(selectedSlug) ?? produce[0];
   const pageRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -125,38 +100,26 @@ export default function App() {
     setSearchQuery('');
   };
 
-  const tileEmoji = (tile: HTMLElement | null) => tile?.querySelector<HTMLElement>('.tile-emoji') ?? null;
-
   const openItem = (item: Produce, tile: HTMLButtonElement) => {
     lastTileRef.current = tile;
-    // The tile carries the shared name in the old snapshot; in the new one the hero emoji does.
-    morph(
-      () => {
-        setEntry('open');
-        setSelectedSlug(item.slug);
-        setIsPageOpen(true);
-      },
-      tileEmoji(tile),
-      'open',
-    );
+    setEntry('open');
+    setSelectedSlug(item.slug);
+    setIsPageOpen(true);
     if (slugFromPath() !== item.slug) {
       window.history.pushState({ slug: item.slug, fromGrid: true }, '', `/${item.slug}`);
     }
   };
 
   // Moving between items swaps the address in place, so Back still returns to the grid.
-  const goToItem = useCallback((item: Produce) => {
-    setEntry('swap');
+  const goToItem = useCallback((item: Produce, direction: 'next' | 'prev') => {
+    setEntry(direction);
     setSelectedSlug(item.slug);
     lastTileRef.current = document.querySelector<HTMLButtonElement>(`.fruit-tile[data-slug="${item.slug}"]`);
     window.history.replaceState({ ...window.history.state, slug: item.slug }, '', `/${item.slug}`);
   }, []);
 
   const closePage = useCallback(() => {
-    const tile = lastTileRef.current;
-    const isTileVisible = tile && tile.getClientRects().length > 0;
-    // Hero emoji flies back into its tile (if that tile is on screen).
-    morph(() => setIsPageOpen(false), isTileVisible ? tileEmoji(tile) : null, 'close');
+    setIsPageOpen(false);
     if (window.history.state?.fromGrid) {
       // Opened from the grid: step back so Back doesn't reopen it.
       window.history.back();
@@ -204,7 +167,7 @@ export default function App() {
         else if (isPickerOpen) setIsPickerOpen(false);
         else if (isPageOpen) closePage();
       } else if (isPageOpen && !isPickerOpen && hasNeighbours && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-        goToItem(event.key === 'ArrowLeft' ? prevItem : nextItem);
+        event.key === 'ArrowLeft' ? goToItem(prevItem, 'prev') : goToItem(nextItem, 'next');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -431,7 +394,7 @@ export default function App() {
 
               <nav className="item-pager" aria-label="More produce" ref={pickerRef}>
                 {hasNeighbours && (
-                  <button type="button" onClick={() => goToItem(prevItem)} aria-label={`Previous: ${prevItem.name}`}>
+                  <button type="button" onClick={() => goToItem(prevItem, 'prev')} aria-label={`Previous: ${prevItem.name}`}>
                     <span className="pager-arrow" aria-hidden="true">‹</span>
                     <span className="pager-emoji" aria-hidden="true">{prevItem.emoji}</span>
                   </button>
@@ -455,12 +418,15 @@ export default function App() {
                   </span>
                 </button>
                 {hasNeighbours && (
-                  <button type="button" onClick={() => goToItem(nextItem)} aria-label={`Next: ${nextItem.name}`}>
+                  <button type="button" onClick={() => goToItem(nextItem, 'next')} aria-label={`Next: ${nextItem.name}`}>
                     <span className="pager-emoji" aria-hidden="true">{nextItem.emoji}</span>
                     <span className="pager-arrow" aria-hidden="true">›</span>
                   </button>
                 )}
 
+                {isPickerOpen && (
+                  <div className="picker-scrim" aria-hidden="true" onClick={() => setIsPickerOpen(false)} />
+                )}
                 {isPickerOpen && (
                   <div className="produce-picker" id="produce-picker" role="group" aria-label="All produce">
                     {(['Fruit', 'Vegetable'] as const).map((type) => (
@@ -480,7 +446,9 @@ export default function App() {
                                 style={{ '--fruit-color': item.color } as CSSProperties}
                                 onClick={() => {
                                   setIsPickerOpen(false);
-                                  if (item.slug !== selected.slug) goToItem(item);
+                                  if (item.slug === selected.slug) return;
+                                  const order = produce.map((entry) => entry.slug);
+                                  goToItem(item, order.indexOf(item.slug) > order.indexOf(selected.slug) ? 'next' : 'prev');
                                 }}
                               >
                                 <span aria-hidden="true">{item.emoji}</span>
@@ -496,11 +464,7 @@ export default function App() {
             </div>
 
             <div className={`hero-body is-${entry}`} key={selected.slug}>
-              <span
-                className="hero-emoji"
-                aria-hidden="true"
-                style={{ viewTransitionName: isPageOpen ? 'produce-emoji' : undefined }}
-              >
+              <span className="hero-emoji" aria-hidden="true">
                 {selected.emoji}
               </span>
               <p className="hero-label">{selected.label ?? selected.type}</p>
